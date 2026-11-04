@@ -1,0 +1,19 @@
+{
+    "shipments": [
+        {
+            "shipmentTrackingNumber": "9356579890",
+            "status": "Success",
+            "shipmentTimestamp": "2026-11-05T10:00:00",
+            "productCode": "P",
+            "description": "Clothing",
+            "numberOfPieces": 1,
+            "estimatedDeliveryDate": "2026-11-06",
+            "events": [
+                {"date": "2026-11-05", "time": "16:30:00", "GMTOffset": "+01:00", "typeCode": "PU", "description": "Shipment picked up", "serviceArea": [{"code": "WAW", "description": "Warsaw-PL"}]},
+                {"date": "2026-11-06", "time": "11:40:00", "GMTOffset": "+01:00", "typeCode": "OK", "description": "Delivered", "serviceArea": [{"code": "BER", "description": "Berlin-DE"}], "signedBy": "MUSTERMANN"},
+                {"date": "2026-11-06", "time": "08:05:00", "GMTOffset": "+01:00", "typeCode": "WC", "description": "With delivery courier", "serviceArea": [{"code": "BER", "description": "Berlin-DE"}]}
+            ],
+            "pieces": [{"number": 1, "trackingNumber": "JD914600003889482921", "events": []}]
+        }
+    ]
+}

@@ -1,0 +1,20 @@
+{
+    "url": "https://express.api.dhl.com/mydhlapi/test/shipments/1234567890/tracking",
+    "shipmentTrackingNumber": "1234567890",
+    "trackingUrl": "https://express.api.dhl.com/mydhlapi/test/shipments/1234567890/tracking",
+    "dispatchConfirmationNumber": "PRG201220123456",
+    "packages": [
+        {"referenceNumber": 1, "trackingNumber": "JD914600003889482921", "trackingUrl": "https://express.api.dhl.com/mydhlapi/test/shipments/1234567890/tracking?pieceTrackingNumber=JD914600003889482921"},
+        {"referenceNumber": 2, "trackingNumber": "JD914600003889482922"}
+    ],
+    "documents": [
+        {"imageFormat": "PDF", "content": "JVBERi0xLjcgbGFiZWw=", "typeCode": "label"},
+        {"imageFormat": "PDF", "content": "JVBERi0xLjcgaW52b2ljZQ==", "typeCode": "invoice"}
+    ],
+    "shipmentCharges": [
+        {"currencyType": "PULCL", "priceCurrency": "PLN", "price": 512.4},
+        {"currencyType": "BILLC", "priceCurrency": "EUR", "price": 118.25, "serviceBreakdown": [{"name": "EXPRESS WORLDWIDE", "price": 110.0}]}
+    ],
+    "estimatedDeliveryDate": {"estimatedDeliveryDate": "2026-11-06", "estimatedDeliveryType": "QDDF"},
+    "warnings": ["Shipment created with warnings"]
+}

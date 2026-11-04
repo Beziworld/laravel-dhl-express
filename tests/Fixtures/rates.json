@@ -1,0 +1,30 @@
+{
+    "products": [
+        {
+            "productName": "EXPRESS WORLDWIDE",
+            "productCode": "P",
+            "localProductCode": "P",
+            "networkTypeCode": "TD",
+            "isCustomerAgreement": false,
+            "weight": {"volumetric": 0.6, "provided": 1.5, "unitOfMeasurement": "metric"},
+            "totalPrice": [
+                {"currencyType": "BILLC", "priceCurrency": "EUR", "price": 118.25},
+                {"currencyType": "PULCL", "priceCurrency": "PLN", "price": 512.4}
+            ],
+            "deliveryCapabilities": {"deliveryTypeCode": "QDDF", "estimatedDeliveryDateAndTime": "2026-11-06T23:59:00", "totalTransitDays": "1"}
+        },
+        {
+            "productName": "EXPRESS 12:00",
+            "productCode": "T",
+            "isCustomerAgreement": true,
+            "totalPrice": [{"currencyType": "BILLC", "priceCurrency": "EUR", "price": 139.9}],
+            "deliveryCapabilities": {"estimatedDeliveryDateAndTime": "2026-11-06T12:00:00", "totalTransitDays": "1"}
+        },
+        {
+            "productName": "EXPRESS WORLDWIDE EU",
+            "productCode": "U",
+            "totalPrice": [{"currencyType": "BILLC", "priceCurrency": "EUR", "price": 64.0}]
+        }
+    ],
+    "exchangeRates": [{"currentExchangeRate": 4.33, "currency": "PLN", "baseCurrency": "EUR"}]
+}
