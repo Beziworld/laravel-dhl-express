@@ -18,7 +18,9 @@ use Beziworld\DhlExpress\Events\PickupScheduled;
 use Beziworld\DhlExpress\Events\ShipmentCreated;
 use Beziworld\DhlExpress\Exceptions\ApiException;
 use Beziworld\DhlExpress\Shipments\ShipmentBuilder;
+use Beziworld\DhlExpress\Support\HttpLogger;
 use Beziworld\DhlExpress\Support\Payload;
+use Beziworld\DhlExpress\Support\RetryPolicy;
 use Carbon\CarbonImmutable;
 use DateTimeInterface;
 use Illuminate\Contracts\Events\Dispatcher;
@@ -28,6 +30,7 @@ use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Sleep;
 use Illuminate\Support\Str;
+use Psr\Log\LoggerInterface;
 
 /**
  * Client of the DHL Express MyDHL API for one set of credentials and account.
@@ -35,7 +38,8 @@ use Illuminate\Support\Str;
  * Every request carries HTTP Basic credentials, the x-version header and a
  * Message-Reference. Read-only calls (rates, products, tracking, proof of
  * delivery, address validation, reference data) are retried on connection
- * errors and HTTP 5xx; shipments and pickups are sent exactly once.
+ * errors, HTTP 429 and 5xx with an exponential delay; shipments and pickups
+ * are sent exactly once.
  */
 final class DhlExpressClient
 {
@@ -44,6 +48,7 @@ final class DhlExpressClient
         private readonly HttpFactory $http,
         private readonly ?Dispatcher $events = null,
         private readonly string $connection = 'default',
+        private readonly ?LoggerInterface $logger = null,
     ) {}
 
     public function config(): DhlExpressConfig
@@ -315,7 +320,9 @@ final class DhlExpressClient
      */
     private function send(string $method, string $path, array $body, array $query, array $headers, bool $write): Response
     {
-        $attempts = $write ? 1 : $this->config->retries + 1;
+        // Calls that create or cancel something are sent once; only reads are repeated after a transient failure.
+        $policy = $this->config->retryPolicy();
+        $attempts = $write ? 1 : $policy->attempts;
         $url = $path . ($query !== [] ? (str_contains($path, '?') ? '&' : '?') . http_build_query($query) : '');
 
         for ($attempt = 1; ; $attempt++) {
@@ -323,7 +330,7 @@ final class DhlExpressClient
                 $response = $this->api()->withHeaders($headers)->send($method, $url, $body === [] ? [] : ['json' => $body]);
             } catch (ConnectionException $exception) {
                 if ($attempt < $attempts) {
-                    Sleep::usleep($this->config->retryDelayMs * 1000);
+                    Sleep::usleep($policy->delay($attempt) * 1000);
 
                     continue;
                 }
@@ -335,8 +342,8 @@ final class DhlExpressClient
                 return $response;
             }
 
-            if ($response->serverError() && $attempt < $attempts) {
-                Sleep::usleep($this->config->retryDelayMs * 1000);
+            if (RetryPolicy::isTransientResponse($response) && $attempt < $attempts) {
+                Sleep::usleep($policy->delay($attempt) * 1000);
 
                 continue;
             }
@@ -350,7 +357,13 @@ final class DhlExpressClient
 
     private function api(): PendingRequest
     {
-        return $this->http->createPendingRequest()
+        $request = $this->http->createPendingRequest();
+
+        if ($this->logger !== null) {
+            $request->withMiddleware(HttpLogger::middleware($this->logger, 'DHL Express'));
+        }
+
+        return $request
             ->baseUrl($this->config->baseUrl())
             ->timeout($this->config->timeout)
             ->withBasicAuth($this->config->username, $this->config->password)

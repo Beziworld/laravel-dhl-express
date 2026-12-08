@@ -200,8 +200,81 @@ DhlExpress::using(['username' => $tenant->dhl_key, 'password' => $tenant->dhl_se
 | `ApiException` | MyDHL rejected the request or could not be reached: `errorCode()` (numeric DHL code from the detail, e.g. `998`), `detail()`, `details()`, `httpStatus()`, `isValidationError()` (400/422), `isAuthenticationError()`, `isNotFound()`, `isRateLimited()` |
 | `InvalidConfiguration` | missing credentials, account number, shipper, receiver, product, description or parcels |
 
-Both extend `DhlExpressException`. Read-only calls are retried on connection errors and HTTP 5xx
-(`DHL_EXPRESS_RETRIES`); shipments and pickups are never retried automatically.
+Both extend `DhlExpressException`. Read-only calls are retried on connection errors, HTTP 5xx and HTTP 429 without Retry-After
+(`DHL_EXPRESS_RETRY_ATTEMPTS`); shipments and pickups are never retried automatically.
+
+## Status tracking
+
+DHL Express offers no status webhooks in the MyDHL API, so `php artisan dhl-express:track` polls the MyDHL tracking API and dispatches
+`Beziworld\DhlExpress\Events\ShipmentStatusChanged` whenever the status of a shipment differs from the last one seen
+(the first sighting counts as a change). The event carries `trackingNumber`, the latest `event`
+(`TrackingEvent`), `status` and `previousStatus` (checkpoint type codes such as `PU`, `WC` or `OK`, `null` on the first sighting), the whole `shipment` and the `connection` name.
+
+Numbers are tracked in batches of up to 200 per request. Use `--connection=name` for another account.
+
+```bash
+php artisan dhl-express:track 9356579890 4818240420
+```
+
+Without arguments the command tracks the numbers returned by a resolver: an invokable class resolved from the
+container that returns an iterable of tracking numbers.
+
+```php
+// config/dhl-express.php: 'tracking' => ['resolver' => App\Shipping\UndeliveredDhlExpressShipments::class, ...]
+final class UndeliveredDhlExpressShipments
+{
+    public function __invoke(): iterable
+    {
+        return Order::query()
+            ->whereNotNull('dhl_tracking_number')
+            ->whereNull('delivered_at')
+            ->where('shipped_at', '>=', now()->subDays(30))
+            ->lazy()
+            ->pluck('dhl_tracking_number');
+    }
+}
+
+// routes/console.php
+Schedule::command('dhl-express:track')->everyThirtyMinutes();
+```
+
+The last status of every number is kept in `DHL_EXPRESS_TRACKING_CACHE_STORE` (the default store when empty) for
+`DHL_EXPRESS_TRACKING_TTL` seconds (30 days). A failure for one number is reported and does not stop the others; the
+command then exits with a failure code. A status is remembered only after the event was dispatched, so a failing
+listener gets the event again on the next run.
+
+## Testing your application
+
+`DhlExpress::fake()` replaces DHL Express responses with canned ones for the test and production environments, so the real client, its
+data objects and builders run in your tests without network access. Assertions see only requests sent to
+DHL Express.
+
+```php
+use Beziworld\DhlExpress\Facades\DhlExpress;
+
+DhlExpress::fake();                                                // shipment, tracking, rates, pickups, addresses
+DhlExpress::fake(['/shipments/*/tracking*' => ['shipments' => [...]]]);   // override any endpoint
+
+$this->post('/orders/7/ship');
+
+DhlExpress::assertShipmentCreated(fn (array $body) => $body['productCode'] === 'P');
+DhlExpress::assertTracked('1234567890');
+DhlExpress::assertPickupScheduled();
+DhlExpress::assertSentCount(3);
+DhlExpress::assertNothingSent();
+```
+
+## Reliability and diagnostics
+
+- **Retries:** reads (rates, products, tracking, proof of delivery, address validation, reference data) are retried after connection errors, HTTP 5xx and HTTP 429 without Retry-After, with an exponential delay
+  (`DHL_EXPRESS_RETRY_ATTEMPTS=3`, `DHL_EXPRESS_RETRY_SLEEP=200` ms, `1` disables it). Shipments and pickups are sent
+  exactly once.
+- **Logging:** set `DHL_EXPRESS_LOG_CHANNEL` to a log channel to record the method, URL, status and duration of every
+  request. Bodies, headers and credentials are never logged.
+- **Health check:** `php artisan dhl-express:ping` (alias of `dhl-express:check`) validates the credentials with a read-only
+  address validation call for every connection.
+- **About:** `php artisan about` shows the environment, whether credentials are set, the number of connections, the tracking resolver and the
+  log channel.
 
 ## Development
 

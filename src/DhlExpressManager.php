@@ -8,6 +8,7 @@ use Beziworld\DhlExpress\Exceptions\InvalidConfiguration;
 use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Http\Client\Factory as HttpFactory;
+use Psr\Log\LoggerInterface;
 
 /**
  * Resolves DHL Express clients for any number of accounts.
@@ -29,6 +30,7 @@ final class DhlExpressManager
         private readonly HttpFactory $http,
         private readonly Config $config,
         private readonly ?Dispatcher $events = null,
+        private readonly ?LoggerInterface $logger = null,
     ) {}
 
     /**
@@ -102,7 +104,7 @@ final class DhlExpressManager
 
     private function make(DhlExpressConfig $config, string $name): DhlExpressClient
     {
-        return new DhlExpressClient($config, $this->http, $this->events, $name);
+        return new DhlExpressClient($config, $this->http, $this->events, $name, $this->logger);
     }
 
     private function configFor(string $name): DhlExpressConfig

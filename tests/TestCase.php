@@ -26,7 +26,8 @@ abstract class TestCase extends Orchestra
 
     protected function defineEnvironment($app): void
     {
-        $app['config']->set('dhl-express.retry_delay', 0);
+        $app['config']->set('dhl-express.retry.sleep', 1);
+        $app['config']->set('cache.default', 'array');
         $app['config']->set('dhl-express.connections.default', [
             'username' => 'api-key',
             'password' => 'api-secret',

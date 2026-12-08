@@ -200,8 +200,78 @@ DhlExpress::using(['username' => $tenant->dhl_key, 'password' => $tenant->dhl_se
 | `ApiException` | MyDHL odrzucił żądanie albo był nieosiągalny: `errorCode()` (numeryczny kod DHL z pola detail, np. `998`), `detail()`, `details()`, `httpStatus()`, `isValidationError()` (400/422), `isAuthenticationError()`, `isNotFound()`, `isRateLimited()` |
 | `InvalidConfiguration` | brak danych dostępowych, numeru konta, nadawcy, odbiorcy, produktu, opisu zawartości lub paczek |
 
-Oba dziedziczą po `DhlExpressException`. Wywołania tylko do odczytu są ponawiane po błędach połączenia i HTTP 5xx
-(`DHL_EXPRESS_RETRIES`); przesyłki i zamówienia kuriera nigdy nie są ponawiane automatycznie.
+Oba dziedziczą po `DhlExpressException`. Wywołania tylko do odczytu są ponawiane po błędach połączenia, HTTP 5xx i HTTP 429 bez Retry-After
+(`DHL_EXPRESS_RETRY_ATTEMPTS`); przesyłki i zamówienia kuriera nigdy nie są ponawiane automatycznie.
+
+## Śledzenie statusów
+
+MyDHL API nie oferuje webhooków statusów, dlatego `php artisan dhl-express:track` odpytuje API śledzenia MyDHL i wysyła zdarzenie
+`Beziworld\DhlExpress\Events\ShipmentStatusChanged`, gdy status przesyłki różni się od ostatnio widzianego (pierwsze odczytanie też jest
+zmianą). Zdarzenie zawiera `trackingNumber`, ostatnie zdarzenie `event` (`TrackingEvent`), `status`
+i `previousStatus` (kody punktów kontrolnych, np. `PU`, `WC` lub `OK`; `null` przy pierwszym odczycie), całą przesyłkę `shipment` i nazwę połączenia `connection`.
+
+Numery są śledzone partiami do 200 w jednym zapytaniu. `--connection=nazwa` wybiera inne konto.
+
+```bash
+php artisan dhl-express:track 9356579890 4818240420
+```
+
+Bez argumentów komenda śledzi numery zwrócone przez resolver: klasę wywoływalną (`__invoke`) pobieraną
+z kontenera, która zwraca iterowalną listę numerów.
+
+```php
+// config/dhl-express.php: 'tracking' => ['resolver' => App\Shipping\UndeliveredDhlExpressShipments::class, ...]
+final class UndeliveredDhlExpressShipments
+{
+    public function __invoke(): iterable
+    {
+        return Order::query()
+            ->whereNotNull('dhl_tracking_number')
+            ->whereNull('delivered_at')
+            ->where('shipped_at', '>=', now()->subDays(30))
+            ->lazy()
+            ->pluck('dhl_tracking_number');
+    }
+}
+
+// routes/console.php
+Schedule::command('dhl-express:track')->everyThirtyMinutes();
+```
+
+Ostatni status każdego numeru jest trzymany w `DHL_EXPRESS_TRACKING_CACHE_STORE` (domyślny store, gdy puste) przez
+`DHL_EXPRESS_TRACKING_TTL` sekund (30 dni). Błąd jednego numeru jest raportowany i nie zatrzymuje pozostałych; komenda
+kończy się wtedy kodem błędu. Status jest zapamiętywany dopiero po wysłaniu zdarzenia, więc listener, który rzucił
+wyjątek, dostanie zdarzenie ponownie przy następnym uruchomieniu.
+
+## Testy w aplikacji
+
+`DhlExpress::fake()` podmienia odpowiedzi DHL Express na przygotowane dla środowiska testowego i produkcyjnego, więc w testach działa
+prawdziwy klient, obiekty danych i buildery, bez połączenia z siecią. Asercje widzą tylko zapytania wysłane do
+DHL Express.
+
+```php
+use Beziworld\DhlExpress\Facades\DhlExpress;
+
+DhlExpress::fake();
+DhlExpress::fake(['/shipments/*/tracking*' => ['shipments' => [...]]]);   // nadpisanie dowolnego endpointu
+
+DhlExpress::assertShipmentCreated(fn (array $body) => $body['productCode'] === 'P');
+DhlExpress::assertTracked('1234567890');
+DhlExpress::assertPickupScheduled();
+DhlExpress::assertSentCount(3);
+DhlExpress::assertNothingSent();
+```
+
+## Niezawodność i diagnostyka
+
+- **Ponawianie:** odczyty (wyceny, produkty, śledzenie, potwierdzenie doręczenia, walidacja adresów, dane referencyjne) są ponawiane po błędach połączenia, HTTP 5xx i HTTP 429 bez Retry-After, z rosnącym opóźnieniem
+  (`DHL_EXPRESS_RETRY_ATTEMPTS=3`, `DHL_EXPRESS_RETRY_SLEEP=200` ms, `1` wyłącza). Przesyłki i zamówienia kuriera są wysyłane
+  dokładnie raz.
+- **Logi:** `DHL_EXPRESS_LOG_CHANNEL` wskazuje kanał logów, do którego trafia metoda, URL, status i czas każdego
+  zapytania. Treść, nagłówki i dane dostępowe nigdy nie są logowane.
+- **Sprawdzenie połączenia:** `php artisan dhl-express:ping` (alias `dhl-express:check`) weryfikuje dane dostępowe wywołaniem tylko do
+  odczytu (walidacja adresu) dla każdego połączenia.
+- **About:** `php artisan about` pokazuje środowisko, obecność danych dostępowych, liczbę połączeń, resolver śledzenia i kanał logów.
 
 ## Rozwój
 

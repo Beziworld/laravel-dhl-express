@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace Beziworld\DhlExpress\Facades;
 
 use Beziworld\DhlExpress\DhlExpressManager;
+use Beziworld\DhlExpress\Testing\DhlExpressFake;
+use Closure;
+use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Support\Facades\Facade;
 
 /**
@@ -35,8 +38,82 @@ use Illuminate\Support\Facades\Facade;
  */
 final class DhlExpress extends Facade
 {
+    /**
+     * Replaces DHL Express HTTP responses with canned ones for the current test.
+     *
+     * @param array<string, mixed> $responses Overrides keyed by an API path pattern, see DhlExpressFake::fake().
+     */
+    public static function fake(array $responses = []): DhlExpressFake
+    {
+        /** @var array<string, array<array-key, mixed>|\GuzzleHttp\Promise\PromiseInterface|\Illuminate\Http\Client\Response|(Closure(\Illuminate\Http\Client\Request): mixed)> $responses */
+        return self::testDouble()->fake($responses);
+    }
+
+    /**
+     * @param (Closure(\Illuminate\Http\Client\Request): bool)|null $callback
+     */
+    public static function assertSent(?Closure $callback = null): void
+    {
+        self::testDouble()->assertSent($callback);
+    }
+
+    /**
+     * @param (Closure(\Illuminate\Http\Client\Request): bool)|null $callback
+     */
+    public static function assertNotSent(?Closure $callback = null): void
+    {
+        self::testDouble()->assertNotSent($callback);
+    }
+
+    public static function assertSentCount(int $count): void
+    {
+        self::testDouble()->assertSentCount($count);
+    }
+
+    public static function assertNothingSent(): void
+    {
+        self::testDouble()->assertNothingSent();
+    }
+
+    /**
+     * @param (Closure(array<array-key, mixed>): bool)|null $callback
+     */
+    public static function assertShipmentCreated(?Closure $callback = null): void
+    {
+        self::testDouble()->assertShipmentCreated($callback);
+    }
+
+    /**
+     * @param (Closure(array<array-key, mixed>): bool)|null $callback
+     */
+    public static function assertPickupScheduled(?Closure $callback = null): void
+    {
+        self::testDouble()->assertPickupScheduled($callback);
+    }
+
+    public static function assertTracked(?string $trackingNumber = null): void
+    {
+        self::testDouble()->assertTracked($trackingNumber);
+    }
+
+    /**
+     * Requests sent to DHL Express, optionally filtered by the callback.
+     *
+     * @param (Closure(\Illuminate\Http\Client\Request): bool)|null $callback
+     * @return \Illuminate\Support\Collection<int, \Illuminate\Http\Client\Request>
+     */
+    public static function recorded(?Closure $callback = null): \Illuminate\Support\Collection
+    {
+        return self::testDouble()->recorded($callback);
+    }
+
     protected static function getFacadeAccessor(): string
     {
         return DhlExpressManager::class;
+    }
+
+    private static function testDouble(): DhlExpressFake
+    {
+        return new DhlExpressFake(static::getFacadeApplication()?->make(HttpFactory::class) ?? new HttpFactory());
     }
 }

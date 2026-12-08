@@ -10,11 +10,16 @@ use Illuminate\Console\Command;
 
 /**
  * Verifies the credentials of one or every configured connection with a read-only address validation call.
+ *
+ * The command also serves as the "dhl-express:ping" health check.
  */
 final class CheckCommand extends Command
 {
     /** @var string */
     protected $signature = 'dhl-express:check {connection? : Connection name; every connection when omitted}';
+
+    /** @var array<string> */
+    protected $aliases = ['dhl-express:ping'];
 
     /** @var string */
     protected $description = 'Check the MyDHL API credentials with a read-only address validation call';

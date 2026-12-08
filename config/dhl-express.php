@@ -76,9 +76,15 @@ return [
     | Transport
     |--------------------------------------------------------------------------
     |
-    | "api_version" is sent in the x-version header. Read-only calls are
-    | retried "retries" times on connection errors and HTTP 5xx, waiting
-    | "retry_delay" milliseconds; shipments and pickups are never retried.
+    | "api_version" is sent in the x-version header. Read-only calls
+    | (rates, products, tracking, proof of delivery, address validation,
+    | reference data) are retried on connection errors, HTTP 429 and 5xx
+    | with an exponential delay: "attempts" is the total number of tries
+    | (1 disables retrying), "sleep" the first delay in milliseconds.
+    | Shipments and pickups are never retried.
+    |
+    | Set a log channel to record the method, URL, status and duration of
+    | every request. Bodies, headers and credentials are never logged.
     |
     */
 
@@ -86,8 +92,34 @@ return [
 
     'timeout' => (int) env('DHL_EXPRESS_TIMEOUT', 30),
 
-    'retries' => (int) env('DHL_EXPRESS_RETRIES', 2),
+    'retry' => [
+        'attempts' => (int) env('DHL_EXPRESS_RETRY_ATTEMPTS', 3),
+        'sleep' => (int) env('DHL_EXPRESS_RETRY_SLEEP', 200),
+    ],
 
-    'retry_delay' => (int) env('DHL_EXPRESS_RETRY_DELAY', 500),
+    'log' => [
+        'channel' => env('DHL_EXPRESS_LOG_CHANNEL'),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Status tracking
+    |--------------------------------------------------------------------------
+    |
+    | "php artisan dhl-express:track" tracks the given numbers (up to 200
+    | per request), or the numbers returned by the resolver when none are
+    | given, and dispatches ShipmentStatusChanged when a status differs
+    | from the last one seen. The resolver is an invokable class resolved
+    | from the container that returns an iterable of tracking numbers, for
+    | example the shipments of undelivered orders. The last status of every
+    | number is kept in the given cache store for "ttl" seconds (30 days).
+    |
+    */
+
+    'tracking' => [
+        'resolver' => env('DHL_EXPRESS_TRACKING_RESOLVER'),
+        'cache_store' => env('DHL_EXPRESS_TRACKING_CACHE_STORE'),
+        'ttl' => (int) env('DHL_EXPRESS_TRACKING_TTL', 60 * 60 * 24 * 30),
+    ],
 
 ];

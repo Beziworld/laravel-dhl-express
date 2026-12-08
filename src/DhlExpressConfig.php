@@ -8,6 +8,7 @@ use Beziworld\DhlExpress\Data\Party;
 use Beziworld\DhlExpress\Enums\LabelFormat;
 use Beziworld\DhlExpress\Exceptions\InvalidConfiguration;
 use Beziworld\DhlExpress\Support\Payload;
+use Beziworld\DhlExpress\Support\RetryPolicy;
 
 /**
  * Validated, immutable configuration of one MyDHL API connection (credentials and account).
@@ -18,6 +19,10 @@ final readonly class DhlExpressConfig
 
     public const string UNITS_IMPERIAL = 'imperial';
 
+    /**
+     * @param int $retries Additional attempts of requests that are safe to repeat (retry.attempts minus one).
+     * @param int $retryDelayMs Delay before the first retry in milliseconds, doubled for every next one.
+     */
     public function __construct(
         public string $username,
         #[\SensitiveParameter]
@@ -33,7 +38,7 @@ final readonly class DhlExpressConfig
         public string $apiVersion = '3.4.1',
         public int $timeout = 30,
         public int $retries = 2,
-        public int $retryDelayMs = 500,
+        public int $retryDelayMs = 200,
     ) {}
 
     /**
@@ -53,6 +58,11 @@ final readonly class DhlExpressConfig
         $labelFormat = LabelFormat::tryFrom(strtolower($format)) ?? throw InvalidConfiguration::invalid(sprintf('DHL Express label format must be pdf, zpl, epl or lp2, "%s" given.', $format));
         $shipper = is_array($config['shipper'] ?? null) && Payload::string($config['shipper'], 'name') !== null ? Party::fromArray($config['shipper']) : null;
         $int = static fn(string $key, int $default, int $min): int => is_numeric($config[$key] ?? null) ? max($min, (int) $config[$key]) : $default;
+        $retry = is_array($config['retry'] ?? null) ? $config['retry'] : [];
+
+        // The flat "retries" and "retry_delay" keys only exist in configuration files published by earlier releases.
+        $attempts = is_numeric($config['retries'] ?? null) ? (int) $config['retries'] + 1 : (is_numeric($retry['attempts'] ?? null) ? (int) $retry['attempts'] : 3);
+        $sleep = is_numeric($config['retry_delay'] ?? null) ? (int) $config['retry_delay'] : (is_numeric($retry['sleep'] ?? null) ? (int) $retry['sleep'] : 200);
 
         return new self(
             username: Payload::string($config, 'username') ?? throw InvalidConfiguration::missing('username (API key)', 'DHL_EXPRESS_USERNAME'),
@@ -67,9 +77,17 @@ final readonly class DhlExpressConfig
             language: Payload::string($config, 'language') ?? 'eng',
             apiVersion: Payload::string($config, 'api_version') ?? '3.4.1',
             timeout: $int('timeout', 30, 1),
-            retries: $int('retries', 2, 0),
-            retryDelayMs: $int('retry_delay', 500, 0),
+            retries: max(0, $attempts - 1),
+            retryDelayMs: max(0, $sleep),
         );
+    }
+
+    /**
+     * Retry rules for requests that are safe to repeat.
+     */
+    public function retryPolicy(): RetryPolicy
+    {
+        return new RetryPolicy($this->retries + 1, $this->retryDelayMs);
     }
 
     /**
